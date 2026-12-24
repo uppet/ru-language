@@ -2,6 +2,10 @@
 import contextlib
 import hashlib
 import io
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 import unittest
 
 from rulang.cli import report
@@ -59,6 +63,51 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn('%2F', detail['source_name'])
         self.assertNotIn('source_text', vars(origin))
         self.assertNotIn(code, repr(origin))
+
+    def test_missing_block_closer_points_to_innermost_opening(self):
+        for code, closer, where, opening in [
+            ("若 真 则\n 显 1.", "然", (2, 6), (1, 1)),
+            ("循 2 次\n 若 真 则\n  显 1.\n环.", "然", (4, 1), (2, 2)),
+            ("若 真 则\n 循 2 次\n  显 1.\n然.", "环", (4, 1), (2, 2)),
+            ("若 真 则\n 显 1.\n另若 假 则\n 显 2.", "然", (4, 6), (1, 1)),
+        ]:
+            with self.subTest(code=code), self.assertRaises(RuError) as caught:
+                parse(code)
+            detail = diagnostic(caught.exception, "练习.ru")
+            self.assertEqual((detail["line"], detail["col"]), where)
+            self.assertEqual((detail["related"]["line"], detail["related"]["col"]), opening)
+            self.assertIn(f"缺少「{closer}」", detail["message"])
+            self.assertEqual(detail["code"], "missing-block-closer")
+            self.assertEqual(len(detail["formatted"].splitlines()), 1)
+
+    def test_cli_reports_one_matchable_primary_error_and_actionable_nested_call(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "练习.ru"
+            for source, expected, position in [
+                ("循 2 次\n 若 真 则\n  显 1.\n环.", "缺少「然」", ":4:1: error:"),
+                ("算 回 值 为 数: 得 值. 法\n显 回 回 1.", "请括起内层调用", ":2:3: error:"),
+            ]:
+                path.write_text(source, encoding="utf-8")
+                result = subprocess.run([sys.executable, str(root / 'ru'), 'check', str(path)],
+                                        capture_output=True, encoding='utf-8', timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(expected, result.stderr)
+                self.assertIn(position, result.stderr)
+                self.assertEqual(sum(": error:" in line for line in result.stderr.splitlines()), 1)
+            path.write_text("算 回 值 为 数: 得 值. 法\n显 回 (回 1).", encoding="utf-8")
+            result = subprocess.run([sys.executable, str(root / 'ru'), 'run', str(path)],
+                                    capture_output=True, encoding='utf-8', timeout=30)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "1\n", ""))
+
+    def test_missing_closer_does_not_hide_body_error_or_change_valid_blocks(self):
+        parse("若 真 则 循 2 次 显 '环'. 环. 另 显 '然'. 然.")
+        parse("若 真 则 显 1. 然")
+        for code in ("若 真 则 显 . 然.", "循 2 次 显 1 环."):
+            with self.subTest(code=code), self.assertRaises(RuError) as caught:
+                parse(code)
+            self.assertNotEqual(getattr(caught.exception, "code", None), "missing-block-closer")
 
     def test_old_function_and_panic_keep_defining_cell(self):
         for body in ('显 1/0.', "卒 '原因'."):

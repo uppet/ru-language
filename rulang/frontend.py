@@ -226,6 +226,22 @@ class Parser:
             self.fail(f"期待「{value}」，却遇到「{self.current.value}」")
         return self.pop()
 
+    def missing_closer(self, opener, closer):
+        t = self.current
+        encountered = "源码末尾" if t.kind == "EOF" else f"「{t.value}」"
+        cls = Incomplete if t.kind == "EOF" else RuError
+        error = cls(f"期待「{closer}」；在{encountered}前缺少「{closer}」；第 {opener.line} 行第 {opener.col} 列"
+                    f"的「{opener.value}」块尚未结束，通常写作「{closer}.」", t.line, t.col)
+        error.code = "missing-block-closer"
+        error.related = {"line": opener.line, "col": opener.col,
+                         "message": f"这里开始了「{opener.value}」块"}
+        raise at_token(error, t)
+
+    def expect_closer(self, opener, closer):
+        if not self.isv(closer):
+            self.missing_closer(opener, closer)
+        return self.pop()
+
     def name(self):
         t = self.current
         if t.kind != "NAME" or t.value in KEYWORDS:
@@ -242,18 +258,23 @@ class Parser:
         return value
 
     @checked_operation
-    def parse(self, stops=()):
+    def parse(self, stops=(), *, opener=None, closer=None):
         self.depth += 1
         try:
             if self.depth > 128:
                 self.fail("源码嵌套过深（原型上限 128 层）")
-            return self._parse(stops)
+            return self._parse(stops, opener=opener, closer=closer)
         finally:
             self.depth -= 1
 
-    def _parse(self, stops=()):
+    def _parse(self, stops=(), *, opener=None, closer=None):
         out = []
         while self.current.kind != "EOF" and not any(self.isv(s) and (s != "落" or (self.peek().kind == "OP" and self.peek().value == ".")) for s in stops):
+            # At a statement boundary these reserved closers cannot start
+            # an expression. Do not guess through contextual names (终/落)
+            # or through an unfinished expression in the body.
+            if opener is not None and any(self.isv(end) for end in ("然", "环", "法", "为", "象", "}")):
+                self.missing_closer(opener, closer)
             if self.accept("."):
                 continue
             out.append(self.statement())
@@ -436,8 +457,8 @@ class Parser:
             except RuError:
                 guard_budget()
                 self.i = save
-            body = self.parse(("环",))
-            closing = self.expect("环")
+            body = self.parse(("环",), opener=t, closer="环")
+            closing = self.expect_closer(t, "环")
             return self.statement_end(node("loop", t, count=count, body=body), closing)
         if (self.isv("算") or self.isv("作")) and self.definition_ahead():
             start = self.i
@@ -492,12 +513,13 @@ class Parser:
         Only the outer statement owns the single optional closing dot.
         """
         branches = []
+        opener = token
         depth = self.depth
         try:
             while True:
                 condition = self.expression()
                 self.expect("则")
-                yes = self.parse(("另若", "另", "然"))
+                yes = self.parse(("另若", "另", "然"), opener=opener, closer="然")
                 branches.append((token, condition, yes))
                 token = self.accept("另若")
                 if token is None:
@@ -505,8 +527,8 @@ class Parser:
                 self.depth += 1
                 if self.depth > 128:
                     self.fail("源码嵌套过深（原型上限 128 层）", token)
-            no = self.parse(("然",)) if self.accept("另") else []
-            closing = self.expect("然")
+            no = self.parse(("然",), opener=opener, closer="然") if self.accept("另") else []
+            closing = self.expect_closer(opener, "然")
         finally:
             self.depth = depth
         for token, condition, yes in reversed(branches):
@@ -620,7 +642,7 @@ class Parser:
                      self.peek().value == ":")
             current_style = "named" if named else "positional"
             if style is not None and style != current_style:
-                self.fail("同一次调用不能混用位置实参与命名实参；嵌套调用请加括号")
+                self.fail("同一次调用不能混用位置实参与命名实参；若一个实参本身是调用，请用括号包住内层调用，再传给外层")
             style = current_style
             key = self.pop().value if named else None
             if named:
@@ -825,7 +847,7 @@ def style_issues(source):
     return sorted(issues, key=lambda issue: (issue.line, issue.col, issue.code))
 
 
-EXCESS_ARGUMENT_HINT = "；若并列阵元素，请括起调用"
+EXCESS_ARGUMENT_HINT = "；若实参是嵌套调用，请括起内层调用；若并列阵元素，请括起调用"
 
 
 def bind_arguments(name, args, params, fail, optional=False):
