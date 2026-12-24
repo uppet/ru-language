@@ -14,6 +14,7 @@ from . import __version__
 from .compiler import Compiler
 from .diagnostics import diagnostic, display_text
 from .frontend import Incomplete, RuError, parse, validate, style_issues
+from .return_advisory import return_advisories
 from .interpreter import Interpreter
 from .io_runtime import read_stream_line
 from .modules import load_module_graph, read_source, reject_generation_document
@@ -501,6 +502,9 @@ def main(argv=None):
         def check_style():
             if report_style(modules, strict=args.strict_style):
                 raise _StyleRejected()
+            for path, parsed in modules.items():
+                for issue in return_advisories(parsed):
+                    print(diagnostic(issue, path, severity="warning")["formatted"], file=sys.stderr)
         if args.command in ("run", "generate"):
             interpreter = Interpreter(allow_native=args.command == "run" and args.allow_native)
             interpreter.execute(program, source_path=modules.root, modules=modules)
