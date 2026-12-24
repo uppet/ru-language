@@ -308,7 +308,7 @@ const R = (() => {
       if (!detail) return result;
     }
     fail(m, `函数「${name}」${detail}需要 ${count} 个${positional ? '位置' : ''}实参，收到 ${argc} 个`+
-      (positional && argc > count ? '；若实参是嵌套调用，请括起内层调用；若并列阵元素，请括起调用' : ''), loc);
+      (positional && argc > count ? '；若并列阵元素，请括起调用' : ''), loc);
   }
   function ordinary(m,value,loc) {
     if (value instanceof Type) fail(m,'形名「'+value.name+'」不能作为普通值；创建实例请用「新 '+value.name+'」，类型注解请直接使用形名',loc);

@@ -1260,7 +1260,7 @@ static void ru_bind(const char *name,size_t count,const char **names,size_t argc
 {
     size_t i,j;const char *fmt="函数「%s」%s「%s」（需要 %zu 个实参，收到 %zu 个）";unsigned char *seen=ru_scratch_alloc(count,line);int positional=argc&&keys[0]==NULL;
     memset(seen,0,count);
-    if(positional&&argc!=count)ru_fail(line,"函数「%s」需要 %zu 个位置实参，收到 %zu 个%s",name,count,argc,argc>count?"；若实参是嵌套调用，请括起内层调用；若并列阵元素，请括起调用":"");
+    if(positional&&argc!=count)ru_fail(line,"函数「%s」需要 %zu 个位置实参，收到 %zu 个%s",name,count,argc,argc>count?"；若并列阵元素，请括起调用":"");
     for(i=0;i<argc;++i){if((keys[i]==NULL)!=positional)ru_fail(line,"不能混用位置实参与命名实参");j=i;if(!positional){for(j=0;j<count;++j)if(!strcmp(names[j],keys[i]))break;if(j==count)ru_fail(line,fmt,name,"未知实参",keys[i],count,argc);}if(seen[j])ru_fail(line,"重复的实参：%s",names[j]);seen[j]=1;bound[j]=args[i];}
     for(i=0;i<count;++i)if(!seen[i])ru_fail(line,fmt,name,"缺少",names[i],count,argc);
     ru_scratch_free(seen);
