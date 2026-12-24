@@ -444,7 +444,10 @@ function renderDiagnosticLinks(cell,output){
     const label=`第 ${book.cells.indexOf(target)+1} 格 · 第 ${record.range.line} 行`+(record.range.col==null?'':`，第 ${record.range.col} 列`);
     if(current){const jump=button('定位错误 · '+label,record.message+'；定位到 '+label,()=>{
       if(currentDiagnostic(target,record))views.get(target.id)?.diagnosticMarkers?.focus(record);
-    },'diagnostic-jump');output.append(jump);}
+    },'diagnostic-jump');output.append(jump);
+    if(record.related){const related={...record,...record.related};const relatedLabel='第 '+related.range.line+' 行，第 '+related.range.col+' 列';output.append(button('定位块起点 · '+relatedLabel,related.message+'；定位到 '+relatedLabel,()=>{
+      if(currentDiagnostic(target,record))views.get(target.id)?.diagnosticMarkers?.focus(related);
+    },'diagnostic-jump'));}}
     else output.append(el('span','diagnostic-stale','错误来自旧版源码，重新运行后可定位。'));
   }
 }

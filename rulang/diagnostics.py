@@ -69,4 +69,6 @@ def diagnostic(error, source_name="<源码>", origin=None, *, severity="error"):
             "formatted": (f"{display_name}:{line}:{col}" if known else display_name) + f": {severity}: {display_text(error.category)}：{one_line}"}
     if getattr(error, "code", None):
         result["code"] = error.code
+    if getattr(error, "related", None) is not None:
+        result["related"] = dict(error.related)
     return result

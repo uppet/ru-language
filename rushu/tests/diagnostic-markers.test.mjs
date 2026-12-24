@@ -40,3 +40,15 @@ test('source fingerprints match UTF-8 SHA256 including non-BMP text',async()=>{
  if(!globalThis.crypto)globalThis.crypto=webcrypto;
  assert.equal(await sourceVersion('甲😀'), '073180bf23b2fa6e40f0cbd457994f12cea215841043a9b51ca686c4bec341bc');
 });
+
+test('related block opener inherits primary snapshot and rejects invalid coordinates',()=>{
+ const {book,original,event}=fixture();
+ event.diagnostic.related={line:1,col:1,message:'起点'};
+ const record=captureDiagnostic(book,event);
+ assert.deepEqual(record.related,{range:{line:1,col:1,start:0,end:1},message:'起点'});
+ original.source+=' ';assert.equal(currentDiagnostic(original,record),false);
+ original.source=original.diagnosticSnapshot.source;
+ for(const related of [{line:0,col:1},{line:1,col:99},{line:1,col:null}]){
+   event.diagnostic.related=related;assert.equal(captureDiagnostic(book,event).related,undefined);
+ }
+});

@@ -1,0 +1,42 @@
+name: Classroom block diagnostics browser preview
+on:
+  push:
+    branches: [feature/classroom-diagnostics-20261224]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      RUSHU_QA_BROWSER_CHANNEL: msedge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - name: Install pinned browser test driver
+        run: npm install --no-save --no-audit --no-fund playwright@1.62.1
+      - name: Run isolated real Edge diagnostic acceptance
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'rushu-diagnostics.stdout'
+          $err = Join-Path $env:RUNNER_TEMP 'rushu-diagnostics.stderr'
+          $process = Start-Process python -ArgumentList '-m','rushu','--no-browser' -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+          try {
+            for ($i = 0; $i -lt 100; $i++) {
+              if ($process.HasExited) { throw 'Rushu service exited' }
+              if (Test-Path $out) {
+                $line = Get-Content -Encoding UTF8 $out | Where-Object { $_ -match '^http://127\.0\.0\.1:' } | Select-Object -First 1
+                if ($line) { $env:RUSHU_QA_URL = $line.Trim(); break }
+              }
+              Start-Sleep -Milliseconds 100
+            }
+            if (!$env:RUSHU_QA_URL) { throw 'Rushu service did not start' }
+            node rushu/tests/block-diagnostics-browser.cjs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }

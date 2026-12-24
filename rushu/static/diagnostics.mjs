@@ -19,7 +19,13 @@ export function captureDiagnostic(book,event) {
   const target=book.cells.find(cell=>cell.id===origin.cell_id),snapshot=target?.diagnosticSnapshot;
   if(!snapshot||snapshot.execution!==origin.execution_count||snapshot.generation!==origin.generation||snapshot.version!==origin.source_version)return null;
   const range=diagnosticRange(snapshot.source,detail.line,detail.col);if(!range)return null;
-  return {targetId:target.id,snapshot:snapshot.source,execution:snapshot.execution,generation:snapshot.generation,version:snapshot.version,range,message:String(detail.message||event.message||'运行错误')};
+  const record={targetId:target.id,snapshot:snapshot.source,execution:snapshot.execution,generation:snapshot.generation,version:snapshot.version,range,message:String(detail.message||event.message||'运行错误')};
+  // Related positions describe the same source as the primary diagnostic.
+  // Reuse the validated source identity and only accept a real coordinate.
+  const related=detail.related;
+  const relatedRange=related&&Number.isSafeInteger(related.col)&&diagnosticRange(snapshot.source,related.line,related.col);
+  if(relatedRange)record.related={range:relatedRange,message:String(related.message||'相关位置')};
+  return record;
 }
 export function currentDiagnostic(cell,record) {
   return !cell.historical&&!cell.stale&&record.snapshot===cell.source&&record.execution===cell.execution_count&&cell.diagnosticSnapshot?.version===record.version&&cell.diagnosticSnapshot?.generation===record.generation;
