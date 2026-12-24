@@ -12,8 +12,8 @@ const assert=require('node:assert/strict');
   const src="循 2 次\n 若 真 则\n  显 1.\n环.";
   await input.fill(src);
   await cell.locator('.cell-head .run-cell').click();
-  const primary=cell.getByRole('button',{name:/定位错误/});
-  const related=cell.getByRole('button',{name:/定位块起点/});
+  const primary=cell.locator('button.diagnostic-jump').filter({hasText:'定位错误'});
+  const related=cell.locator('button.diagnostic-jump').filter({hasText:'定位块起点'});
   await primary.waitFor();await related.waitFor();
   await primary.click();assert.equal(await input.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)),'环');
   await related.click();assert.equal(await input.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)),'若');
@@ -24,5 +24,9 @@ const assert=require('node:assert/strict');
   assert.equal(await related.count(),0);
   assert.match(await cell.locator('.cell-output').innerText(),/1\s+1/);
   console.log('PASS: real Chromium Python kernel primary/related jump, stale edit, corrected run');
+ }catch(error){
+  const page=browser.contexts()[0]?.pages()[0];
+  if(page)console.error('Visible output on failure:',await page.locator('.cell-output').allTextContents());
+  throw error;
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
