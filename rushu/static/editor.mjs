@@ -224,6 +224,13 @@ export function highlight(source) {
 export function indentText(source, size=4) {
   const {lines}=analyze(source); return source.split('\n').map((line,i)=>lines[i].depth===null?line:' '.repeat(lines[i].depth*size)+line.trimStart()).join('\n');
 }
+// Only change ASCII space/tab prefixes of nonempty lines. Protected continuation
+// lines retain every byte. The local parser validates both versions before preview.
+export function formatIndentation(source, size=4) {
+  const {lines}=analyze(source);
+  return source.split('\n').map((line,i)=>lines[i].depth===null||!line.trim()
+    ?line:' '.repeat(lines[i].depth*size)+line.replace(/^[ \t]*/, '')).join('\n');
+}
 export function enterEdit(source, start, end=start, size=4) {
   const before=source.slice(0,start), after=source.slice(end);
   const analysis=analyze(before+'\n'); const line=analysis.lines.at(-1);

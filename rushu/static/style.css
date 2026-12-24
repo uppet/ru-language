@@ -62,3 +62,6 @@
 .generation-trace-actions{display:flex;flex-wrap:wrap;gap:.4rem}
 .generation-diagnostics summary{cursor:pointer}
 .generation-diagnostics summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+
+.format-preview{width:min(52rem,90vw);max-height:85vh;overflow:auto;padding:1.2rem}
+.format-comparison pre{white-space:pre;overflow:auto;max-height:12rem;border:1px solid currentColor;padding:.6rem}

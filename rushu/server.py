@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 from .browser_compile import compile_request
+from .format_preview import validate_format_request
 from .versions import version_info
 from rulang.generation_trace import TraceStore
 from rulang.generation import validate_max_output_tokens, max_output_tokens_argument
@@ -203,6 +204,11 @@ class NotebookHandler(BaseHTTPRequestHandler):
                 if self.command != "POST":
                     raise KernelError("不支持此请求方式", 405)
                 self._respond(200, compile_request(self._body()))
+                return
+            if path == "/api/format-preview":
+                if parsed.query or self.command != "POST":
+                    raise KernelError("不支持此请求方式", 405)
+                self._respond(200, validate_format_request(self._body()))
                 return
             if path == "/api/versions":
                 if parsed.query:

@@ -571,3 +571,11 @@ test('continue keyword is whole, non-closing and has loop-boundary help',()=>{
   }
   assert.equal(analyze("'续.' # 续.\n批。续。\n解.续.释.").tokens.filter(t=>t.text==='续'&&t.face==='keyword').length,0);
 });
+
+test('preview indentation preserves literal continuations, comments, blank spaces and punctuation', async()=>{
+  const {formatIndentation}=await import('../static/editor.mjs');
+  const code="若 真 则\n显 ‘甲\n  乙’。\n解. 批\n  原样释.\n \t\n然。";
+  const formatted=formatIndentation(code);
+  assert.equal(formatted,"若 真 则\n    显 ‘甲\n  乙’。\n    解. 批\n  原样释.\n \t\n然。");
+  assert.equal(formatIndentation(formatted),formatted);
+});

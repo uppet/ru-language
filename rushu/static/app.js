@@ -6,7 +6,7 @@ import {templates,createTemplateBook} from './templates.mjs';
 import {outputWindow} from './output-view.mjs';
 import {createSceneView,canonicalScene as validateScene} from './scene.mjs';
 import {versionLabel} from './versions.mjs';
-import {analyze,highlight,enterEdit,indentSelection,needsAutoDedent} from './editor.mjs';
+import {analyze,highlight,enterEdit,indentSelection,needsAutoDedent,formatIndentation} from './editor.mjs';
 import {newCell,parseBook,serializeBook,appendOutput as appendCellOutput,prepareGraphics,historicalBook,MAX_FILE_BYTES,MAX_CELLS,MAX_SOURCE} from './notebook.mjs';
 
 import {ensureGeneration,checkpoint,replaceWithRevision,restoreRevision,lineDiff,generationIntent,withGenerationMarker,prepareGenerationFromMarker} from './history.mjs';
@@ -141,7 +141,7 @@ function buildEditor(cell,view) {
   numbers.setAttribute('aria-hidden','true');pre.setAttribute('aria-hidden','true');guides.setAttribute('aria-hidden','true');
   input.value=cell.source;input.spellcheck=false;input.autocapitalize='off';input.autocomplete='off';input.wrap='off';input.setAttribute('aria-label',`如代码，第 ${book.cells.indexOf(cell)+1} 格`);input.setAttribute('aria-describedby','editor-keyboard-help');input.maxLength=MAX_SOURCE;
   layer.append(guides,pre,input);shell.append(numbers,layer);view.input=input;
-  let escapeTab=false,composing=false;
+  let escapeTab=false,composing=false,formatApplying=false,formatSource=null,formatOriginal=null;
   const sync=()=>{pre.scrollLeft=input.scrollLeft;guides.style.transform=`translateX(${-input.scrollLeft}px)`;};
   const render=()=>{
     const source=input.value,lines=source.split('\n');
@@ -175,9 +175,10 @@ function buildEditor(cell,view) {
     input.title=help;
   });
   input.addEventListener('mouseleave',()=>input.removeAttribute('title'));
-  input.addEventListener('scroll',sync);input.addEventListener('input',()=>update(true));input.addEventListener('compositionstart',()=>composing=true);input.addEventListener('compositionend',()=>{composing=false;update(true);});
+  input.addEventListener('scroll',sync);input.addEventListener('input',event=>update(!formatApplying&&!['historyUndo','historyRedo'].includes(event?.inputType)));input.addEventListener('compositionstart',()=>composing=true);input.addEventListener('compositionend',()=>{composing=false;update(true);});
   input.addEventListener('keydown',event=>{
     if(event.isComposing||composing)return;
+    if((event.ctrlKey||event.metaKey)&&['z','y'].includes(event.key.toLowerCase())&&[formatSource,formatOriginal].includes(input.value)&&!mayFormat()){event.preventDefault();notice('请停止本格运行后再撤销整理。',true);return;}
     if(event.key==='Escape'){escapeTab=true;notice('下一次 Tab 将移出编辑器。');return;}
     if(event.key==='Tab'){if(escapeTab){escapeTab=false;return;}event.preventDefault();if(input.readOnly)return;
       if(input.selectionStart===input.selectionEnd&&!event.shiftKey){const column=input.selectionStart-(input.value.lastIndexOf('\n',input.selectionStart-1)+1);applyEdit({start:input.selectionStart,end:input.selectionEnd,text:' '.repeat(4-column%4)});}
@@ -186,6 +187,49 @@ function buildEditor(cell,view) {
     if(event.key==='Enter'&&(event.shiftKey||event.ctrlKey||event.metaKey)){event.preventDefault();runAndMove(cell,event.shiftKey);return;}
     if(event.key==='Enter'&&!input.readOnly){event.preventDefault();applyEdit(enterEdit(input.value,input.selectionStart,input.selectionEnd));}
   });
+  const mayFormat=()=>!busy()&&!composing&&!input.readOnly&&!([...sceneViews.values()].some(record=>record.cell===cell&&record.view.live));
+  input.addEventListener('beforeinput',event=>{
+    if(['historyUndo','historyRedo'].includes(event.inputType)&&[formatSource,formatOriginal].includes(input.value)&&!mayFormat()){
+      event.preventDefault();notice('请停止本格运行后再撤销或重做整理。',true);
+    }
+  });
+  view.previewFormat=async()=>{
+    if(!mayFormat()){notice('运行或输入法组合期间不能整理本格。',true);return;}
+    const original=input.value,originalSource=cell.source;
+    if(original!==originalSource||original.startsWith('\uFEFF')){notice('暂不整理含 CR 或 BOM 的代码，以保留原始文本。',true);return;}
+    const candidate=formatIndentation(original);
+    const selection=[input.selectionStart,input.selectionEnd];
+    try{
+      const result=await api('/format-preview','POST',{code:original,candidate});
+      if(!result.valid)throw new Error('整理未通过本机语法检查。');
+      if(views.get(cell.id)!==view||input.value!==original||cell.source!==originalSource||!mayFormat()){
+        notice('代码或运行状态已改变，请重新预览。',true);return;
+      }
+      if(candidate===original){notice('本格无需整理。');input.focus();return;}
+      if(view.formatDialog?.open)return;
+      const dialog=el('dialog','format-preview'),heading=el('h2','','预览本格缩进整理');
+      view.formatDialog=dialog;
+      const before=el('pre','format-before',original),after=el('pre','format-after',candidate);
+      before.setAttribute('aria-label','整理前');after.setAttribute('aria-label','整理后');
+      const compare=el('div','format-comparison');
+      compare.append(el('h3','','整理前'),before,el('h3','','整理后'),after);
+      const actions=el('div','cell-tools'),cancel=button('取消','取消整理',()=>dialog.close());
+      const apply=button('应用','应用本格缩进整理',()=>{
+        if(views.get(cell.id)!==view||input.value!==original||cell.source!==originalSource||!mayFormat()){
+          dialog.close();notice('代码或运行状态已改变，请重新预览。',true);return;
+        }
+        dialog.close();input.focus();input.setSelectionRange(0,original.length);
+        formatApplying=true;
+        try { document.execCommand('insertText',false,candidate); }
+        finally { formatApplying=false; }
+        if(input.value!==candidate){input.setSelectionRange(...selection);notice('此浏览器不支持安全的单次撤销整理。',true);return;}
+        formatSource=candidate;formatOriginal=original;if(cell.source!==candidate)update();input.setSelectionRange(Math.min(selection[0],candidate.length),Math.min(selection[1],candidate.length));
+        notice('已整理本格缩进；Ctrl 或 Command + Z 可撤销。');
+      });
+      dialog.addEventListener('close',()=>{dialog.remove();if(views.get(cell.id)===view)input.focus();});
+      actions.append(cancel,apply);dialog.append(heading,compare,actions);view.element.append(dialog);dialog.showModal();cancel.focus();
+    }catch(error){notice(error.message,true);}
+  };
   view.diagnosticMarkers=mountDiagnosticMarkers({input,pre,layer,numbers,records:()=>activeDiagnostics(cell)});
   view.renderEditor=render;render();return shell;
 }
@@ -417,7 +461,7 @@ function renderCell(cell) {
   if(cell.type==='code'){
     element.append(buildEditor(cell,view));
     const footer=el('div','cell-tools cell-footer'),run=button('▶ 运行','运行此代码格，Ctrl 或 Command + Enter',()=>runAndMove(cell,false),'run-cell');
-    footer.setAttribute('aria-label','代码末尾运行操作');view.runs.push(run);footer.append(copyButton(()=>view.input?.value??cell.source),run);appendExecutionControls(cell,view,footer,'bottom');element.append(footer);
+    footer.setAttribute('aria-label','代码末尾运行操作');view.runs.push(run);const format=button('整理缩进','预览并整理本格缩进',()=>view.previewFormat());format.dataset.mutates='true';footer.append(copyButton(()=>view.input?.value??cell.source),format,run);appendExecutionControls(cell,view,footer,'bottom');element.append(footer);
   }
   else {
     const preview=el('div','markdown-view');preview.tabIndex=0;preview.setAttribute('aria-label','文字内容，按 Enter 编辑');renderMarkdown(preview,cell.source);

@@ -79,7 +79,7 @@ test('editing JS source immediately terminates once, drops diagnostics, undo nev
  const update=source.slice(source.indexOf('  function update(auto=false)'),source.indexOf('  // The textarea overlays'));
  assert.match(update,/invalidateEditedBrowserCell\(cell,input.value\)/);assert.ok(update.indexOf('invalidateEditedBrowserCell')>update.indexOf('if(auto&&!composing)'));
  // The invalidation is outside the IME-only indentation guard and input calls update even while composing.
- assert.match(source,/addEventListener\('input',\(\)=>update\(true\)\)/);assert.match(source,/compositionend'.*update\(true\)/);
+ assert.match(source,/addEventListener\('input',event=>update\(!formatApplying&&!\['historyUndo','historyRedo'\].includes\(event\?\.inputType\)\)\)/);assert.match(source,/compositionend'.*update\(true\)/);
 });
 test('ordinary runtime error event destroys worker and preserves structured diagnostic',async()=>{
  const h=harness();h.context.captureDiagnostic=captureDiagnostic;await h.context.runBrowserCell(h.cell);

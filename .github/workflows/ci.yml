@@ -10,6 +10,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rushu-format-browser:
+    # Exercise real browser-native undo against the actual loopback notebook.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - name: Install pinned browser test driver
+        run: npm install --no-save --no-package-lock playwright@1.62.1
+      - name: Check actual Edge editor undo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CHROMIUM_PATH = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (!(Test-Path $env:CHROMIUM_PATH)) { throw 'Edge not installed' }
+          $env:RUSHU_QA_URL = 'http://127.0.0.1:18873/#token=format-preview-ci-local'
+          $server = Start-Process python -ArgumentList 'rushu/tests/format-preview-server.py' -PassThru
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 30; $i++) {
+              try { $ready = (Invoke-WebRequest 'http://127.0.0.1:18873/' -TimeoutSec 1).StatusCode -eq 200 } catch {}
+              if ($ready) { break }
+              Start-Sleep -Seconds 1
+            }
+            if (!$ready) { throw 'Notebook did not start' }
+            node rushu/tests/format-preview-browser.cjs
+            if ($LASTEXITCODE) { throw "Browser check failed: $LASTEXITCODE" }
+          } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
   windows-native-exit-contract:
     # CI-wrapper self-test only; this does not validate compiler/tool behavior.
     runs-on: windows-latest
