@@ -1,7 +1,7 @@
 name: Classroom block diagnostics browser preview
 on:
   push:
-    branches: [feature/classroom-diagnostics-20261224, feature/rushu-format-diagnostics-20261224, feature/rushu-crlf-diagnostic-20261224]
+    branches: [feature/classroom-diagnostics-20261224, feature/rushu-format-diagnostics-20261224, feature/rushu-crlf-diagnostic-20261224, feature/rushu-classroom-complete-20261224]
 permissions:
   contents: read
 jobs:
