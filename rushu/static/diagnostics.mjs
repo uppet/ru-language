@@ -18,12 +18,16 @@ export function captureDiagnostic(book,event) {
   if(!detail||origin?.kind!=='cell')return null;
   const target=book.cells.find(cell=>cell.id===origin.cell_id),snapshot=target?.diagnosticSnapshot;
   if(!snapshot||snapshot.execution!==origin.execution_count||snapshot.generation!==origin.generation||snapshot.version!==origin.source_version)return null;
-  const range=diagnosticRange(snapshot.source,detail.line,detail.col);if(!range)return null;
+  // Imported notebook source can retain CRLF while textarea.value and the
+  // highlighted mirror display LF. Use the display coordinate space only
+  // here; keep the exact raw source for the execution/hash/staleness guard.
+  const displaySource=snapshot.source.replace(/\r\n/g,'\n');
+  const range=diagnosticRange(displaySource,detail.line,detail.col);if(!range)return null;
   const record={targetId:target.id,snapshot:snapshot.source,execution:snapshot.execution,generation:snapshot.generation,version:snapshot.version,range,message:String(detail.message||event.message||'运行错误')};
   // Related positions describe the same source as the primary diagnostic.
   // Reuse the validated source identity and only accept a real coordinate.
   const related=detail.related;
-  const relatedRange=related&&Number.isSafeInteger(related.col)&&diagnosticRange(snapshot.source,related.line,related.col);
+  const relatedRange=related&&Number.isSafeInteger(related.col)&&diagnosticRange(displaySource,related.line,related.col);
   if(relatedRange)record.related={range:relatedRange,message:String(related.message||'相关位置')};
   return record;
 }

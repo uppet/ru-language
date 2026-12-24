@@ -52,3 +52,28 @@ test('related block opener inherits primary snapshot and rejects invalid coordin
    event.diagnostic.related=related;assert.equal(captureDiagnostic(book,event).related,undefined);
  }
 });
+
+test('imported CRLF diagnostic captures display offsets without changing raw source identity',()=>{
+ for(const source of ['循 2 次\r\n 若 真 则\r\n  显 1.\r\n环.', '循 2 次\r\n 若 真 则\n  显 1.\r\n环.']){
+   const {original,book,event}=fixture();
+   original.source=source;original.diagnosticSnapshot.source=source;
+   event.diagnostic.line=4;event.diagnostic.col=1;
+   event.diagnostic.related={line:2,col:2,message:'起点'};
+   const record=captureDiagnostic(book,event),display=source.replace(/\r\n/g,'\n');
+   assert.equal(record.snapshot,source);assert.equal(record.version,'hash');
+   assert.equal(display.slice(record.range.start,record.range.end),'环');
+   assert.equal(display.slice(record.related.range.start,record.related.range.end),'若');
+   assert.equal(currentDiagnostic(original,record),true);
+   original.source=display;assert.equal(currentDiagnostic(original,record),false);
+ }
+});
+
+test('CRLF display range respects Unicode scalar positions and EOF',()=>{
+ const {original,book,event}=fixture();
+ original.source='甲😀\r\n乙😀\r\n';original.diagnosticSnapshot.source=original.source;
+ event.diagnostic.line=2;event.diagnostic.col=2;
+ event.diagnostic.related={line:3,col:1,message:'末尾'};
+ const record=captureDiagnostic(book,event);
+ assert.deepEqual(record.range,{line:2,col:2,start:5,end:7});
+ assert.deepEqual(record.related.range,{line:3,col:1,start:8,end:8});
+});
